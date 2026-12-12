@@ -196,6 +196,7 @@ html, body { background: var(--bg); color: var(--ink); }
 .hh-imeta { font-size: 12.5px; color: var(--muted); }
 .hh-iamt { text-align: end; font-family: var(--font-num); font-variant-numeric: tabular-nums; font-weight: 600; font-size: 15px; }
 .hh-iamt.refund { color: var(--good); }
+.hh-del.armed { color: var(--bad); font-weight: 700; }
 .hh-del { font-size: 12px; background: none; border: 0; color: var(--bad); cursor: pointer; padding: 2px 0 0; display: block; margin-inline-start: auto; }
 .hh-empty { color: var(--muted); padding: 14px 4px; font-size: 15px; }
 .hh-wait { font-size: 12px; font-weight: 600; color: var(--ink); background: var(--t-yellow); border-radius: 99px; padding: 3px 9px; }
@@ -568,6 +569,7 @@ button.hh-cred { font: inherit; color: inherit; background: none; border: 0; bor
       <label class="hh-field">תאריך<input type="date" id="f-date"></label>
     </div>
     <label class="hh-toggle"><input type="checkbox" id="f-refund">זה החזר (ביט, מזומן) ולא הוצאה</label>
+    <label class="hh-toggle"><input type="checkbox" id="f-income">זו הכנסה (מתנה שקיבלנו, ביט) ולא הוצאה</label>
     <button type="button" class="hh-save" id="f-add" disabled>שמירה</button>
     <button type="button" class="hh-later" id="f-later" hidden>שמירת הקבלה בלבד, אמלא את הפרטים אחר כך</button>
   </section>
@@ -1029,6 +1031,14 @@ const dayNum = s => { const [y, m, d] = String(s).split('-').map(Number); return
 const dayDiff = (a, b) => Math.round((dayNum(b) - dayNum(a)) / 864e5);
 const todayISO = () => new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Jerusalem'});
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+// the first tap on a delete button only asks; a second tap within a few seconds deletes
+const hhArm = (btn, label) => {
+  if (btn.dataset.armed === '1') return true;
+  btn.dataset.armed = '1'; btn.textContent = 'ללחוץ שוב למחיקה'; btn.classList.add('armed');
+  setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = ''; btn.textContent = label; btn.classList.remove('armed'); } }, 4000);
+  return false;
+};
+window.hhArm = hhArm;
 
 window.hhEntries = [];
 window.hhLearn = [];
@@ -1049,22 +1059,42 @@ function allItems() {
 }
 function liveEntries() { const c = cycleNow(); return window.hhEntries.filter(e => !c || inCycle(c, e)); }
 function allExpenses() { const c = cycleNow(); return allItems().filter(e => !c || inCycle(c, e)); }
+// money that came in (a gift we got, Bit from someone) is income, not a refund: it adds to what is left, and the expenses stay as they were.
+// a bank withdrawal only moves money into the wallet, so cash counts once: what was bought with it, and the rest as "מזומן שלא פורט"
+const HH_WITHDRAW = 'משיכה מהבנק', HH_LOOSE = 'מזומן שלא פורט';
+const hhIsWithdraw = e => String(e.category || '').trim() === HH_WITHDRAW && !e.income && (+e.amount || 0) > 0;
+function hhFlow(items) {
+  let card = 0, cash = 0, wd = 0, inc = 0; const m = new Map();
+  for (const e of items) {
+    const a = +e.amount || 0;
+    if (e.income) { inc += Math.abs(a); continue; }
+    if (hhIsWithdraw(e)) { wd += a; continue; }
+    if (e.cash) cash += a; else card += a;
+    m.set(e.category, (m.get(e.category) || 0) + a);
+  }
+  const loose = r2(wd - cash);
+  if (loose > 0.005) m.set(HH_LOOSE, loose);
+  return {spent: r2(card + Math.max(cash, wd)), income: r2(inc), cats: [...m].map(([k, v]) => ({k, v: r2(v)})).filter(r => r.v !== 0)};
+}
+window.hhFlow = hhFlow;
 function live() {
   const g = dash.data('pot');
   const p = g.status === 'ok' && g.data && g.data[0];
   const c = cycleNow();
   if (!p || !c) return null;
-  const extra = liveEntries().reduce((a, e) => a + (+e.amount || 0), 0);
-  const spent = r2(p.spent + extra);
-  const balance = r2(p.opening - spent);
+  const f = hhFlow(liveEntries());
+  const spent = r2(p.spent + f.spent);
+  const income = f.income;
+  const opening = r2(p.opening + income);
+  const balance = r2(opening - spent);
   const total = dayDiff(c.start, c.end) + 1;
   let t = todayISO();
   if (t < c.start) t = c.start;
   if (t > c.end) t = c.end;
   const days_left = dayDiff(t, c.end) + 1;
   const elapsed = dayDiff(c.start, t) + 1;
-  const expected = r2(p.opening * elapsed / total);
-  return {spent, balance, days_left, daily: r2(balance / days_left), expected, opening: p.opening};
+  const expected = r2(opening * elapsed / total);
+  return {spent, balance, days_left, daily: r2(balance / days_left), expected, opening, income};
 }
 
 // ---------- hero ----------
@@ -1109,10 +1139,10 @@ function catRows(box, rows, total) {
     const ico = icoBox('div', iconFor(r.k));
     const name = el('div', 'hh-cname');
     name.append(el('span', null, r.k));
-    const tr = el('div', 'hh-ctrack'); const i = el('i'); i.style.width = (total > 0 ? Math.max(2, r.v / total * 100) : 0) + '%'; tr.append(i);
+    const tr = el('div', 'hh-ctrack'); const i = el('i'); i.style.width = (total > 0 && r.v > 0 ? Math.max(2, r.v / total * 100) : 0) + '%'; tr.append(i);
     name.append(tr);
-    const amt = el('div', 'hh-camt', fmts.money(r.v));
-    amt.append(el('small', null, total > 0 ? Math.round(r.v / total * 100) + '%' : ''));
+    const amt = el('div', 'hh-camt', r.v < 0 ? '+' + fmts.money(-r.v) : fmts.money(r.v));
+    amt.append(el('small', null, r.v < 0 ? 'החזר' : total > 0 ? Math.round(r.v / total * 100) + '%' : ''));
     if (r.mark) for (const [k, v] of Object.entries(r.mark)) amt.setAttribute(k, v);
     row.append(ico, name, amt);
     box.append(row);
@@ -1121,9 +1151,7 @@ function catRows(box, rows, total) {
 dash.draw('catbars', box => {
   const g = dash.data('variable');
   if (g.status === 'loading') { box.textContent = '—'; return; }
-  const m = new Map();
-  for (const e of allExpenses()) m.set(e.category, (m.get(e.category) || 0) + e.amount);
-  const rows = [...m].map(([k, v]) => ({k, v: r2(v)})).filter(r => r.v !== 0).sort((a, b) => b.v - a.v);
+  const rows = hhFlow(allExpenses()).cats.sort((a, b) => b.v - a.v);
   const total = rows.reduce((a, r) => a + Math.max(0, r.v), 0);
   if (!rows.length) { box.replaceChildren(el('p', 'hh-empty', 'עוד לא נרשמו הוצאות במחזור הזה.')); return; }
   catRows(box, rows, total);
@@ -1146,6 +1174,7 @@ dash.draw('explist', box => {
     const it = el('div', 'hh-item');
     const mid = el('div');
     const meta = el('div', 'hh-imeta');
+    if (r.income && !r.pending) meta.append(el('span', null, 'הכנסה'), document.createTextNode(', '));
     meta.append(el('span', null, r.pending ? 'ממתין לפענוח' : r.category));
     if (window.hhIsCouple()) meta.append(document.createTextNode(', '), el('span', null, window.hhPayerName(r.payer)));
     mid.append(el('div', 'hh-iname', r.item), meta);
@@ -1163,8 +1192,10 @@ dash.draw('explist', box => {
       del.setAttribute('aria-label', 'מחיקת ' + r.item);
       del.addEventListener('click', () => {
         if (!window.hhDb) return;
-        if (r.receipt && window.hhAssets) window.hhAssets.delete(r.receipt).catch(() => {});
-        window.hhDb.collection('entries').doc(r.id).delete().catch(() => {
+        if (!hhArm(del, 'מחיקה')) return;
+        window.hhDb.collection('entries').doc(r.id).delete().then(() => {
+          if (r.receipt && window.hhAssets) window.hhAssets.delete(r.receipt).catch(() => {});
+        }).catch(() => {
           window.hhStatus = 'המחיקה לא הצליחה. נסה שוב.'; dash.draw('formstatus');
         });
       });
@@ -1237,13 +1268,24 @@ const KEYWORDS = [
   ['חשבונות (חשמל, מים, גז)', ['חשמל', 'מים', 'גז', 'ארנונה', 'אינטרנט']]
 ];
 const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+// the newest choice for a word comes first, so a category changed by hand is the one picked next time
+const hhLearnSorted = () => window.hhLearn.slice().sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+window.hhLearnSet = async (key, category) => {
+  if (!window.hhDb || !key || !category) return;
+  const same = window.hhLearn.filter(l => l.key === key);
+  if (same.length && same.every(l => l.category === category)) return;
+  const at = new Date().toISOString();
+  if (same.length && same.every(l => l.id)) { for (const l of same) await window.hhDb.collection('catmap').doc(l.id).set({key, category, at}); return; }
+  await window.hhDb.collection('catmap').add({key, category, at});
+};
 function guessCat(item) {
   const k = norm(item);
   if (!k) return '';
-  const exact = window.hhLearn.find(l => l.key === k);
+  const learnt = hhLearnSorted();
+  const exact = learnt.find(l => l.key === k);
   if (exact) return exact.category;
   let best = null, len = 0;
-  for (const l of window.hhLearn) if (l.key.length > len && k.includes(l.key)) { best = l.category; len = l.key.length; }
+  for (const l of learnt) if (l.key.length > len && k.includes(l.key)) { best = l.category; len = l.key.length; }
   for (const [cat, words] of KEYWORDS) for (const w of words) if (w.length > len && k.includes(w)) { best = cat; len = w.length; }
   return best || 'אחר';
 }
@@ -1298,8 +1340,10 @@ function cycleSummary(c) {
   const items = allItems().filter(e => inCycle(c, e));
   const fixed = has(c.fixed) ? n(c.fixed) : fixedNow();
   const inst = has(c.installments) ? n(c.installments) : instFor(c);
-  const variable = has(c.variable) ? n(c.variable) : items.reduce((a, e) => a + e.amount, 0);
-  const result = n(c.income) - n(c.carryover) - fixed - inst - variable;
+  const flow = hhFlow(items);
+  const variable = has(c.variable) ? n(c.variable) : flow.spent;
+  const extra = has(c.variable) ? 0 : flow.income;
+  const result = n(c.income) + extra - n(c.carryover) - fixed - inst - variable;
   const hc = dash.data('histcats');
   const hrows = hc.status === 'ok' ? hc.data.filter(r => r.cycle === c.cycle) : [];
   let cats;
@@ -1307,12 +1351,10 @@ function cycleSummary(c) {
     cats = hrows.map(r => ({k: r.category, v: +r.amount || 0,
       mark: {'data-source': 'histcats', 'data-field': 'amount', 'data-where': 'cycle=' + enc(r.cycle) + '&category=' + enc(r.category)}}));
   } else {
-    const m = new Map();
-    for (const e of items) m.set(e.category, (m.get(e.category) || 0) + e.amount);
-    cats = [...m].map(([k, v]) => ({k, v: r2(v)})).filter(r => r.v !== 0);
+    cats = flow.cats;
   }
   cats.sort((a, b) => b.v - a.v);
-  return {c, items, fixed: r2(fixed), inst: r2(inst), variable: r2(variable), result: r2(result), cats};
+  return {c, items, fixed: r2(fixed), inst: r2(inst), variable: r2(variable), extra: r2(extra), result: r2(result), cats};
 }
 const signed = v => (v < 0 ? '−' : '') + fmts.money(Math.abs(v));
 
@@ -1381,6 +1423,7 @@ dash.draw('histlist', box => {
     const ul = el('ul', 'hh-flow');
     const li = (label, text, minus, mark) => { const l = el('li', minus ? 'minus' : null); const v = el('span', null, text); setMarks(v, mark); l.append(el('span', null, label), v); ul.append(l); };
     li('הכנסה', fmts.money(s.c.income), false, mk('income'));
+    if (s.extra) li('הכנסות נוספות (מתנות, ביט)', fmts.money(s.extra), false, null);
     if (+s.c.carryover) li('מינוס מהמחזור הקודם', fmts.money(s.c.carryover), true, mk('carryover'));
     li('הוצאות קבועות', fmts.money(s.fixed), true, has(s.c.fixed) ? mk('fixed') : null);
     { const sv = +s.c.savings || 0, cr = r2(s.inst - sv);
@@ -1466,7 +1509,8 @@ async function shrinkPhoto(file) {
 (function () {
   const $ = id => document.getElementById(id);
   const sheet = $('add'), openBtn = $('open-add'), closeBtn = $('close-add'), btn = $('f-add');
-  const amtEl = $('f-amount'), itemEl = $('f-item'), dateEl = $('f-date'), refEl = $('f-refund'), newEl = $('f-newcat');
+  const amtEl = $('f-amount'), itemEl = $('f-item'), dateEl = $('f-date'), refEl = $('f-refund'), incEl = $('f-income'), newEl = $('f-newcat');
+  if (incEl) { incEl.addEventListener('change', () => { if (incEl.checked) refEl.checked = false; }); refEl.addEventListener('change', () => { if (refEl.checked) incEl.checked = false; }); }
   const photoEl = $('f-photo'), camEl = $('f-cam'), photoRow = $('photo-row'), laterBtn = $('f-later');
   const camBtn = $('photo-cam'), galBtn = $('photo-gal');
   window.hhClearPhoto = () => { window.hhPhoto = null; [photoEl, camEl].forEach(i => { if (i) i.value = ''; }); if (laterBtn) laterBtn.hidden = true; dash.draw('photoprev'); };
@@ -1494,7 +1538,7 @@ async function shrinkPhoto(file) {
   const say = s => { window.hhStatus = s; dash.draw('formstatus'); };
   const reset = () => {
     if (window.hhReceiptReset) window.hhReceiptReset();
-    amtEl.value = ''; itemEl.value = ''; refEl.checked = false; if (newEl) newEl.value = ''; window.hhClearPhoto();
+    amtEl.value = ''; itemEl.value = ''; refEl.checked = false; if (incEl) incEl.checked = false; if (newEl) newEl.value = ''; window.hhClearPhoto();
     dateEl.value = todayISO(); window.hhPick = null; window.hhNewCat = false; syncNewCat();
     dash.draw('catchips'); dash.draw('cathint');
   };
@@ -1534,7 +1578,7 @@ async function shrinkPhoto(file) {
       ['live', 'herobar', 'pace', 'catbars', 'explist', 'catchips', 'histchart', 'histlist', 'pendctl', 'pendcount', 'recent', 'bigdaily', 'split', 'potx', 'prodstats'].forEach(n => dash.draw(n));
     }, () => say('לא הצלחתי לטעון את ההוצאות שנוספו.'));
     db.collection('catmap').onSnapshot(snap => {
-      window.hhLearn = snap.docs.map(d => d.data()).filter(l => l.key && l.category);
+      window.hhLearn = snap.docs.map(d => Object.assign({id: d.id}, d.data())).filter(l => l.key && l.category);
       dash.draw('catchips'); dash.draw('cathint');
     }, () => {});
   }).catch(() => say('ההוספה לא זמינה כאן.'));
@@ -1552,15 +1596,15 @@ async function shrinkPhoto(file) {
       learn = true;
     } else if (window.hhPick) { cat = window.hhPick; learn = true; }
     else cat = guessCat(item);
-    if (refEl.checked) amount = -amount;
+    const isInc = !!(incEl && incEl.checked);
+    if (refEl.checked || isInc) amount = -amount;
     btn.disabled = true;
     try {
       const receipt = await uploadPhoto();
-      if (learn && !window.hhLearn.some(l => l.key === norm(item) && l.category === cat)) {
-        await window.hhDb.collection('catmap').add({key: norm(item), category: cat});
-      }
+      if (learn) await window.hhLearnSet(norm(item), cat);
       await window.hhDb.collection('entries').add({
         date: dateEl.value, item, category: cat, payer: window.hhPayer, amount, createdAt: new Date().toISOString(),
+        ...(isInc ? {income: true} : {}),
         ...(receipt ? {receipt} : {}),
         ...(window.hhRcData && window.hhRcData.items.length ? {store: window.hhRcData.store, items: window.hhRcData.items} : {})
       });
@@ -2401,12 +2445,16 @@ async function shrinkPhoto(file) {
     const words = (t.match(/[א-ת]{2,}/g) || []).sort(), nums = (t.match(/\d+(?:[.,]\d+)?/g) || []).sort();
     return 'n' + words.join(' ') + '|' + nums.join(' ');
   };
+  // a receipt whose store was not read is saved as "קבלה": it is not a store, so it stays out of the store comparison
+  const HH_NOSTORE = 'חנות לא ידועה';
+  const hhStoreOf = e => { const s = String(e.store || '').trim(); if (s) return s; const it = String(e.item || '').trim(); return it && it !== 'קבלה' ? it : HH_NOSTORE; };
   function products() {
     const map = new Map();
     for (const e of window.hhEntries) {
       if (!Array.isArray(e.items) || !e.items.length) continue;
-      const store = (e.store || e.item || '').trim() || 'לא ידוע';
+      const store = hhStoreOf(e);
       for (const it of e.items) {
+        if (it.skip) continue;
         const k = pkey(it); if (k.length < 3) continue;
         if (!map.has(k)) map.set(k, {name: it.name, buys: [], spent: 0});
         const p = map.get(k), unit = it.unit > 0 ? it.unit : it.qty > 0 ? r2(it.price / it.qty) : it.price;
@@ -2415,9 +2463,10 @@ async function shrinkPhoto(file) {
       }
     }
     for (const p of map.values()) {
+      p.buys.sort((a, b) => a.date.localeCompare(b.date));   // the last price is the one bought last
       p.times = new Set(p.buys.map(b => b.receipt)).size;
       const by = new Map();
-      for (const b of p.buys) { const s = by.get(b.store) || []; s.push(b.unit); by.set(b.store, s); }
+      for (const b of p.buys) { if (b.store === HH_NOSTORE) continue; const s = by.get(b.store) || []; s.push(b.unit); by.set(b.store, s); }
       p.stores = [...by].map(([s, us]) => ({store: s, unit: r2(Math.min(...us))})).sort((a, b) => a.unit - b.unit);
     }
     return [...map.values()];
@@ -2439,12 +2488,12 @@ async function shrinkPhoto(file) {
     // where is it cheaper: products seen in at least two stores
     const cmp = ps.filter(p => p.stores.length >= 2);
     const stores = new Map();
-    for (const e of window.hhEntries) if (Array.isArray(e.items) && e.items.length) { const s = (e.store || e.item || '').trim() || 'לא ידוע'; const o = stores.get(s) || {n: 0, sum: 0, wins: 0}; o.n++; o.sum = r2(o.sum + (+e.amount || 0)); stores.set(s, o); }
+    for (const e of window.hhEntries) if (Array.isArray(e.items) && e.items.length) { const s = hhStoreOf(e); const o = stores.get(s) || {n: 0, sum: 0, wins: 0}; o.n++; o.sum = r2(o.sum + (+e.amount || 0)); stores.set(s, o); }
     for (const p of cmp) { const o = stores.get(p.stores[0].store); if (o) o.wins++; }
     if (!cmp.length) {
       box.append(mk('p', 'hh-empty', stores.size < 2 ? 'כדי להשוות צריך קבלות משתי חנויות לפחות.' : 'עוד אין מוצר שנקנה בשתי חנויות. כשאותו מוצר יופיע בשתי קבלות, תראה כאן איפה הוא זול יותר.'));
     } else {
-      const rank = [...stores].filter(([, o]) => o.wins > 0).sort((a, b) => b[1].wins - a[1].wins);
+      const rank = [...stores].filter(([s, o]) => o.wins > 0 && s !== HH_NOSTORE).sort((a, b) => b[1].wins - a[1].wins);
       box.append(mk('h3', 'hh-h3', 'איפה הכי הרבה מוצרים זולים'));
       for (const [s, o] of rank) box.append(line(s, 'הכי זול ב־' + o.wins + ' מתוך ' + cmp.length + ' מוצרים', String(Math.round(o.wins / cmp.length * 100)) + '%'));
       box.append(mk('h3', 'hh-h3', 'לפי מוצר'));
@@ -2703,6 +2752,12 @@ async function shrinkPhoto(file) {
     'מספר תשלומים': ['Number of payments', 'Число платежей'],
     'כמה כבר שולמו': ['Already paid', 'Уже оплачено'],
     'מחיקת העסקה': ['Delete purchase', 'Удалить покупку'],
+    'זו הכנסה (מתנה שקיבלנו, ביט) ולא הוצאה': ['This is income (a gift we got, Bit), not an expense', 'Это доход (подарок, Bit), а не расход'],
+    'הכנסות נוספות (מתנות, ביט)': ['Extra income (gifts, Bit)', 'Дополнительный доход (подарки, Bit)'],
+    'הכנסה': ['Income', 'Доход'],
+    'מזומן שלא פורט': ['Cash not itemised', 'Наличные без расшифровки'],
+    'החזר': ['Refund', 'Возврат'],
+    'חנות לא ידועה': ['Unknown store', 'Магазин не распознан'],
     'ללחוץ שוב למחיקה': ['Tap again to delete', 'Нажмите ещё раз, чтобы удалить'],
     'כל התשלומים שולמו': ['All payments made', 'Все платежи внесены'],
     'כל התשלומים כבר שולמו.': ['All payments are already made.', 'Все платежи уже внесены.'],
