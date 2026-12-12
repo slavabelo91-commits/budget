@@ -2294,6 +2294,19 @@ async function shrinkPhoto(file) {
   // ---------- reading the text ----------
   const STORES = ['שופרסל', 'רמי לוי', 'יוחננוף', 'ויקטורי', 'אושר עד', 'טיב טעם', 'חצי חינם', 'מגה', 'יינות ביתן', 'קרפור', 'סופר פארם', 'סופר-פארם', 'AM:PM', 'מחסני השוק', 'קשת טעמים', 'פרש מרקט', 'יכין סנטר', 'אנגוס', 'סופר יודה', 'זול ובגדול', 'שוק העיר', 'סטופ מרקט', 'מחסני להב', 'היפר כהן', 'קואופ', 'מעיין 2000', 'נתיב החסד', 'ברכל', 'פוליצר', 'סופר ספיר', 'Be', 'גוד פארם', 'ניו פארם'];
   const sq = s => String(s || '').replace(/["'׳״`]/g, '').replace(/[\s\-–]+/g, ' ').trim().toLowerCase();
+  // web addresses of digital receipts: one label of the host names the chain (osher.pairzon.com → אושר עד)
+  const STORE_HOSTS = {osher: 'אושר עד', osherad: 'אושר עד', 'osher-ad': 'אושר עד', shufersal: 'שופרסל', ramilevy: 'רמי לוי', 'rami-levy': 'רמי לוי', victory: 'ויקטורי', victoryonline: 'ויקטורי', yochananof: 'יוחננוף', carrefour: 'קרפור', superpharm: 'סופר פארם', 'super-pharm': 'סופר פארם', tivtaam: 'טיב טעם', ybitan: 'יינות ביתן', hazihinam: 'חצי חינם', 'hazi-hinam': 'חצי חינם', hatzihinam: 'חצי חינם', goodpharm: 'גוד פארם', 'good-pharm': 'גוד פארם', newpharm: 'ניו פארם', yenotbitan: 'יינות ביתן'};
+  // what identifies the shop on the paper: phone numbers, company number, web address
+  function storeKeys(all) {
+    const t = String(all || '').replace(/[‎‏‪-‮]/g, ''), keys = new Set();
+    for (const m of t.matchAll(/(?<![\d])0\d{1,2}[\s\-]?\d{3}[\s\-]?\d{4}(?!\d)/g)) { const d = m[0].replace(/\D/g, ''); if (d.length === 9 || d.length === 10) keys.add('tel:' + d); }
+    for (const m of t.matchAll(/(?:ח\.?\s?פ|ע\.?\s?מ|עוסק)[^\d\n]{0,8}(\d{8,9})(?!\d)/g)) keys.add('id:' + m[1]);
+    for (const m of t.toLowerCase().matchAll(/(?:[a-z0-9][a-z0-9\-]*\.)+(?:co\.il|com|net|org|il)(?![a-z0-9])/g)) keys.add('web:' + m[0].replace(/^www\./, ''));
+    return [...keys].slice(0, 8);
+  }
+  // shops typed by hand before, by the phone, company number or web address on their receipt (kept on this device)
+  const learnedStores = () => { try { return JSON.parse(localStorage.getItem('hh-storekeys') || '{}') || {}; } catch (e) { return {}; } };
+  const learnStore = (keys, name) => { try { const m = learnedStores(); for (const k of keys.slice(0, 6)) m[k] = name; localStorage.setItem('hh-storekeys', JSON.stringify(m)); } catch (e) {} };
   const SKIP = ['סה"כ', 'סהכ', 'סה כ', 'לתשלום', 'מע"מ', 'מעמ', 'עודף', 'מזומן', 'אשראי', 'ויזה', 'visa', 'mastercard', 'מאסטרקארד', 'ישראכרט', 'אמריקן', 'דיינרס', 'כרטיס', 'ח.פ', 'חפ ', 'ע.מ', 'עוסק', 'טלפון', 'טל:', 'טל.', 'פקס', 'קופה', 'קופאי', 'קופאית', 'תאריך', 'שעה', 'קבלה', 'חשבונית', 'פריטים', 'תודה', 'שולם', 'יתרה', 'נקודות', 'מועדון', 'חסכת', 'סניף', 'כתובת', 'www', 'co.il', 'עסקה', 'אישור', 'מסוף', 'העתק', 'מקור', 'ביניים', 'subtotal', 'total', 'change', 'cash'];
   const TOTAL = /(סה["'׳״ ]?כ|סהכ|לתשלום|total)/i;
   const PRICE = /-?\d{1,5}[.,]\d{2}(?!\d)/g;
@@ -2315,7 +2328,10 @@ async function shrinkPhoto(file) {
       .map(l => l.replace(/[₪|]/g, ' ').replace(/[−–]/g, '-').replace(/\s+/g, ' ').trim()).filter(Boolean);
     const flat = sq(lines.join(' ')).replace(/ /g, '');
     let store = '';
-    for (const s of STORES) if (flat.includes(sq(s).replace(/ /g, ''))) { store = s.replace('סופר-פארם', 'סופר פארם'); break; }
+    const storeKeysFound = storeKeys(lines.join('\n')), learned = learnedStores();
+    for (const k of storeKeysFound) if (learned[k]) { store = learned[k]; break; }
+    if (!store) for (const s of STORES) if (flat.includes(sq(s).replace(/ /g, ''))) { store = s.replace('סופר-פארם', 'סופר פארם'); break; }
+    if (!store) for (const k of storeKeysFound) if (k.startsWith('web:')) { for (const l of k.slice(4).split('.')) if (STORE_HOSTS[l]) { store = STORE_HOSTS[l]; break; } if (store) break; }
     let date = '';
     const dm = lines.join(' ').match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
     if (dm) {
@@ -2368,7 +2384,7 @@ async function shrinkPhoto(file) {
     }
     flush();
     const sum = r2(items.reduce((a, x) => a + (x.price || 0), 0));
-    return {store, date, items, total: total || sum, sum, lines};
+    return {store, storeRead: store, storeKeys: storeKeysFound, date, items, total: total || sum, sum, lines};
   }
 
   // ---------- review ----------
@@ -2414,6 +2430,7 @@ async function shrinkPhoto(file) {
     list.replaceChildren(...cur.items.map(rowEl));
     $('rc-found').textContent = cur.failed ? 'לא הצלחתי לקרוא את הקבלה. אפשר להוסיף את המוצרים ביד או לצלם שוב, קרוב ובאור טוב.'
       : cur.items.length ? 'נמצאו ' + cur.items.length + ' מוצרים' + (cur.items.some(x => !(x.price > 0)) ? ', לחלק מהם חסר מחיר (מסומנים בצבע).' : '.') + ' בדוק ותקן לפני השמירה.' : 'לא נמצאו מוצרים. אפשר לצלם שוב, קרוב ובאור טוב, או להוסיף ביד.';
+    if (!cur.failed && !cur.store) $('rc-found').textContent += ' לא מצאתי את שם החנות בקבלה. כתוב אותו בשדה "חנות", ובפעם הבאה אזהה את החנות הזאת לבד.';
     sumUp();
   }
   $('rc-add').addEventListener('click', () => { const r = rowEl({name: '', price: 0}); list.append(r); r.querySelector('input').focus(); sumUp(); });
@@ -2423,6 +2440,8 @@ async function shrinkPhoto(file) {
     const items = readRows(), store = $('rc-store').value.trim();
     const total = parseAmount($('rc-total').value) || r2(items.reduce((a, x) => a + x.price, 0));
     if (!(total > 0)) { $('rc-total').focus(); $('rc-found').textContent = 'הכנס את הסכום לתשלום שבקבלה.'; return; }
+    if (!store) { $('rc-store').focus(); $('rc-found').textContent = 'כתוב את שם החנות שמופיע בקבלה.'; return; }
+    if (cur && Array.isArray(cur.storeKeys) && cur.storeKeys.length && store !== (cur.storeRead || '')) learnStore(cur.storeKeys, store);
     window.hhRcData = {store, items};
     $('f-amount').value = total.toFixed(2);
     $('f-item').value = store || 'קנייה בסופר';
@@ -2758,6 +2777,7 @@ async function shrinkPhoto(file) {
     'מזומן שלא פורט': ['Cash not itemised', 'Наличные без расшифровки'],
     'החזר': ['Refund', 'Возврат'],
     'חנות לא ידועה': ['Unknown store', 'Магазин не распознан'],
+    'כתוב את שם החנות שמופיע בקבלה.': ['Type the store name shown on the receipt.', 'Впишите название магазина с чека.'],
     'ללחוץ שוב למחיקה': ['Tap again to delete', 'Нажмите ещё раз, чтобы удалить'],
     'כל התשלומים שולמו': ['All payments made', 'Все платежи внесены'],
     'כל התשלומים כבר שולמו.': ['All payments are already made.', 'Все платежи уже внесены.'],
