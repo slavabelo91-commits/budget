@@ -26,17 +26,23 @@
   --font-num: "Outfit", "Rubik", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark;
-  --bg: #0f1326; --card: #191e38; --ink: #eef0fa; --muted: #9aa0bf; --line: #272d4d; --field: #121731;
-  --fab: #ffd23f; --on-fab: #151b33; --link: #ff8f6b;
-  --good: #4fd69a; --good-soft: #14301f; --bad: #ff7b7f; --bad-soft: #3a1a20;
-  --shadow: 0 10px 30px -18px rgba(0,0,0,.7); --shadow-lg: 0 18px 40px -20px rgba(255,90,71,.55);
-  --t-green: #183a2a; --t-peach: #3d2a1c; --t-pink: #3b1f2e; --t-blue: #1b2a47; --t-lilac: #2a2347; --t-yellow: #3a3218; --t-grey: #242a48; } }
+  --bg: #0a0d1a; --card: #1f2547; --ink: #f7f8ff; --muted: #c5cae8; --line: #4a5388; --field: #2d3466;
+  --coral: #d63a29; --coral-2: #e04a36; --coral-3: #e8593f;
+  --fab: #ffd23f; --on-fab: #151b33; --link: #ffa68a;
+  --good: #5ee6a8; --good-soft: #173d2a; --bad: #ff9094; --bad-soft: #4a1d25;
+  --shadow: 0 0 0 1px rgba(255,255,255,.08), 0 10px 30px -18px rgba(0,0,0,.8); --shadow-lg: 0 18px 40px -20px rgba(214,58,41,.6);
+  --t-green: #1d4a34; --t-peach: #4f3420; --t-pink: #4c2539; --t-blue: #22396a; --t-lilac: #3a2f66; --t-yellow: #4a3f17; --t-grey: #2f3660; } }
 :root[data-theme="dark"] { color-scheme: dark;
-  --bg: #0f1326; --card: #191e38; --ink: #eef0fa; --muted: #9aa0bf; --line: #272d4d; --field: #121731;
-  --fab: #ffd23f; --on-fab: #151b33; --link: #ff8f6b;
-  --good: #4fd69a; --good-soft: #14301f; --bad: #ff7b7f; --bad-soft: #3a1a20;
-  --shadow: 0 10px 30px -18px rgba(0,0,0,.7); --shadow-lg: 0 18px 40px -20px rgba(255,90,71,.55);
-  --t-green: #183a2a; --t-peach: #3d2a1c; --t-pink: #3b1f2e; --t-blue: #1b2a47; --t-lilac: #2a2347; --t-yellow: #3a3218; --t-grey: #242a48; }
+  --bg: #0a0d1a; --card: #1f2547; --ink: #f7f8ff; --muted: #c5cae8; --line: #4a5388; --field: #2d3466;
+  --coral: #d63a29; --coral-2: #e04a36; --coral-3: #e8593f;
+  --fab: #ffd23f; --on-fab: #151b33; --link: #ffa68a;
+  --good: #5ee6a8; --good-soft: #173d2a; --bad: #ff9094; --bad-soft: #4a1d25;
+  --shadow: 0 0 0 1px rgba(255,255,255,.08), 0 10px 30px -18px rgba(0,0,0,.8); --shadow-lg: 0 18px 40px -20px rgba(214,58,41,.6);
+  --t-green: #1d4a34; --t-peach: #4f3420; --t-pink: #4c2539; --t-blue: #22396a; --t-lilac: #3a2f66; --t-yellow: #4a3f17; --t-grey: #2f3660; }
+
+/* dark mode: stronger contrast */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .hh-tabs button[aria-selected=true] { color: var(--link); } :root:not([data-theme="light"]) .hh-seg button.on { background: var(--ink); color: var(--card); } :root:not([data-theme="light"]) .hh-cat.new { border-color: var(--muted); } :root:not([data-theme="light"]) .hh-field input[type=text], :root:not([data-theme="light"]) .hh-field input[type=date], :root:not([data-theme="light"]) .hh-sel, :root:not([data-theme="light"]) .hh-field textarea, :root:not([data-theme="light"]) .hh-fbout, :root:not([data-theme="light"]) .hh-rcrow input, :root:not([data-theme="light"]) .sc-row input, :root:not([data-theme="light"]) .sc-line input { border-color: var(--line); } :root:not([data-theme="light"]) .hh-field input:focus, :root:not([data-theme="light"]) .hh-sel:focus, :root:not([data-theme="light"]) .hh-field textarea:focus, :root:not([data-theme="light"]) .hh-rcrow input:focus, :root:not([data-theme="light"]) .sc-row input:focus, :root:not([data-theme="light"]) .sc-line input:focus { border-color: var(--link); } :root:not([data-theme="light"]) .hh-amount:focus-within, :root:not([data-theme="light"]) .hh-stepper:focus-within { box-shadow: 0 0 0 2px var(--link); } }
+:root[data-theme="dark"] .hh-tabs button[aria-selected=true] { color: var(--link); } :root[data-theme="dark"] .hh-seg button.on { background: var(--ink); color: var(--card); } :root[data-theme="dark"] .hh-cat.new { border-color: var(--muted); } :root[data-theme="dark"] .hh-field input[type=text], :root[data-theme="dark"] .hh-field input[type=date], :root[data-theme="dark"] .hh-sel, :root[data-theme="dark"] .hh-field textarea, :root[data-theme="dark"] .hh-fbout, :root[data-theme="dark"] .hh-rcrow input, :root[data-theme="dark"] .sc-row input, :root[data-theme="dark"] .sc-line input { border-color: var(--line); } :root[data-theme="dark"] .hh-field input:focus, :root[data-theme="dark"] .hh-sel:focus, :root[data-theme="dark"] .hh-field textarea:focus, :root[data-theme="dark"] .hh-rcrow input:focus, :root[data-theme="dark"] .sc-row input:focus, :root[data-theme="dark"] .sc-line input:focus { border-color: var(--link); } :root[data-theme="dark"] .hh-amount:focus-within, :root[data-theme="dark"] .hh-stepper:focus-within { box-shadow: 0 0 0 2px var(--link); }
 
 html, body { background: var(--bg); color: var(--ink); }
 .hh { font-family: var(--font); font-size: 15px; line-height: 1.45; color: var(--ink); background: var(--bg); min-height: 100%;
