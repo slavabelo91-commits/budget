@@ -5630,5 +5630,268 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
 })();
 </script>
 
+
+
+<style>
+/* AI receipt reader settings */
+.hh-ai { display: flex; flex-direction: column; gap: 10px; }
+.hh-ai .hh-h3 { margin: 4px 0 0; }
+.hh-ai-form { display: flex; flex-direction: column; gap: 10px; }
+.hh-ai-form[hidden] { display: none; }
+.hh-ai .hh-field input { font-size: 16px; color: var(--ink); background-color: var(--field); border: 1.5px solid transparent; border-radius: 14px; padding: 12px 13px; width: 100%; box-sizing: border-box; min-width: 0; }
+.hh-ai .hh-field input:focus { border-color: var(--coral); outline: none; }
+.hh-ai-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.hh-ai .hh-save { min-height: 44px; padding: 12px 20px; }
+.hh-ai-btn { font: inherit; font-size: 15px; font-weight: 600; min-height: 44px; padding: 10px 16px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+.hh-ai-btn:focus-visible, .hh-ai .hh-save:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.hh-ai-st:empty { display: none; }
+.hh-ai .hh-settings .hh-danger, .hh-ai .hh-danger { margin-top: 0; }
+</style>
+<script>
+// Receipt reading with an AI model through OpenRouter (default: DeepSeek). The scanner still reads the photo on the
+// device; only the text it read goes to OpenRouter, with the key that the person pasted in the settings. The key is
+// kept in this browser only, encrypted with a key that the browser keeps and that cannot be exported. With no key,
+// no connection or an answer that does not add up, the device's own reading stands.
+(function () {
+  if (window.hhAi) return;
+  const BASE = 'https://openrouter.ai/api/v1', DEF_MODEL = 'deepseek/deepseek-v4-flash';
+  const K_KEY = 'hh-or-key', K_MODEL = 'hh-or-model', IDB = 'hh-secret', ST = 'k';
+  const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } return null; };
+  const b64 = u => btoa(String.fromCharCode(...u)), ub64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const r2 = n => Math.round(n * 100) / 100;
+
+  function idb() {
+    return new Promise((res, rej) => { const r = indexedDB.open(IDB, 1); r.onupgradeneeded = () => r.result.createObjectStore(ST); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  }
+  async function wrapKey(create) {
+    const db = await idb();
+    const get = () => new Promise((res, rej) => { const t = db.transaction(ST).objectStore(ST).get('aes'); t.onsuccess = () => res(t.result); t.onerror = () => rej(t.error); });
+    let k = await get();
+    if (!k && create) {
+      k = await crypto.subtle.generateKey({name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
+      await new Promise((res, rej) => { const t = db.transaction(ST, 'readwrite'); t.objectStore(ST).put(k, 'aes'); t.oncomplete = res; t.onerror = () => rej(t.error); });
+    }
+    db.close();
+    return k || null;
+  }
+  async function saveKey(v) {
+    try {
+      const k = await wrapKey(true), iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv}, k, new TextEncoder().encode(v)));
+      ls(K_KEY, JSON.stringify({v: 1, iv: b64(iv), ct: b64(ct), end: v.slice(-4)}));
+      return 'enc';
+    } catch (e) { ls(K_KEY, JSON.stringify({v: 0, p: v, end: v.slice(-4)})); return 'plain'; }
+  }
+  async function loadKey() {
+    const raw = ls(K_KEY); if (!raw) return '';
+    let o; try { o = JSON.parse(raw); } catch (e) { return ''; }
+    if (o.v === 0) return o.p || '';
+    try { const k = await wrapKey(false); if (!k) return ''; return new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: ub64(o.iv)}, k, ub64(o.ct))); } catch (e) { return ''; }
+  }
+  const keyInfo = () => { try { const o = JSON.parse(ls(K_KEY) || 'null'); return o ? {end: o.end || '', enc: o.v === 1} : null; } catch (e) { return null; } };
+  function clearKey() { ls(K_KEY, null); try { indexedDB.deleteDatabase(IDB); } catch (e) {} }
+  const model = () => (ls(K_MODEL) || '').trim() || DEF_MODEL;
+  const setModel = m => ls(K_MODEL, (m || '').trim() && m.trim() !== DEF_MODEL ? m.trim() : null);
+
+  // can this page reach OpenRouter at all? (a page inside Claude may not call other sites)
+  let reach = null;
+  function reachable() {
+    if (!reach) reach = fetch(BASE + '/key', {method: 'GET', cache: 'no-store'}).then(() => true, () => false);
+    return reach;
+  }
+  async function checkKey(key) {
+    let r; try { r = await fetch(BASE + '/key', {headers: {Authorization: 'Bearer ' + key}, cache: 'no-store'}); } catch (e) { return 'net'; }
+    return r.ok ? 'ok' : r.status === 401 || r.status === 403 ? 'bad' : 'net';
+  }
+
+  const PROMPT = [
+    'You turn the OCR text of one purchase (a shop receipt, a tax invoice, or a screenshot of an app or web order) into JSON. The text is mostly Hebrew, sometimes English or Russian, from Israel. OCR garbles letters, digits and line order, so reason about what the paper most likely says.',
+    'Answer with JSON only: {"store": string, "date": "YYYY-MM-DD" or "", "items": [{"name": string, "price": number, "qty": number}], "total": number}.',
+    'total: the amount actually paid, the line marked לתשלום / סה"כ לתשלום / סכום לתשלום / Total / Итого к оплате, including VAT. Lines of payment (אשראי, ויזה, מזומן, תווי זהב, תו קניה, שובר, gift card, voucher) normally repeat that same amount and confirm it.',
+    'items: only the products or services bought. price is what the line costs in shekels: quantity times unit price, after that line\'s own discount, as a number with two decimals. A discount line (הנחה, מבצע) that belongs to the product above it lowers that product\'s price; a discount on the whole receipt is its own item with a negative price. A deposit (פיקדון) is its own item. qty is the number of units or the weight in kg, 1 if not shown.',
+    'Never make an item of: subtotals (סה"כ, ביניים), VAT (מע"מ), the amount before VAT (חייב במע"מ, פטור ממע"מ), payments, change (עודף), balances (יתרה), points or club savings summaries, item counts (סה"כ פריטים), card numbers, phone numbers, receipt, branch or cashier numbers, dates or times.',
+    'The items should add up to total. If they do not, re-read the prices before answering, and never invent a product that is not in the text.',
+    'store: the business name as printed, in its own language, without בע"מ, branch or address. date: the purchase date; Israeli dates are day/month/year. Use "" for anything you cannot find.'
+  ].join('\n');
+
+  function pagesText(pages) {
+    const out = [];
+    const take = a => { for (const l of a || []) { const t = typeof l === 'string' ? l : l && (l.t || l.text); if (t && String(t).trim()) out.push(String(t).trim()); } };
+    for (const p of pages || []) {
+      if (!p) continue;
+      if (Array.isArray(p.lines)) take(p.lines);
+      else if (Array.isArray(p.text)) take(p.text);
+      else if (typeof p.text === 'string') take(p.text.split('\n'));
+      out.push('');
+    }
+    return out.join('\n').trim().slice(0, 12000);
+  }
+  function jsonOf(s) {
+    s = String(s || '').replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '');
+    const a = s.indexOf('{'), b = s.lastIndexOf('}');
+    if (a < 0 || b <= a) throw new Error('no json');
+    return JSON.parse(s.slice(a, b + 1));
+  }
+  const numOf = v => { const n = typeof v === 'number' ? v : Number(String(v == null ? '' : v).replace(/[^\d.,\-]/g, '').replace(',', '.')); return isFinite(n) ? n : NaN; };
+  function today() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+  function okDate(s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); if (!m) return '';
+    const d = new Date(+m[1], +m[2] - 1, +m[3]); if (d.getMonth() !== +m[2] - 1) return '';
+    const days = (d - today()) / 864e5; return days <= 1 && days >= -400 ? s : '';
+  }
+  function clean(o) {
+    const items = [];
+    for (const it of Array.isArray(o && o.items) ? o.items : []) {
+      const name = String(it && it.name || '').trim().slice(0, 80), price = r2(numOf(it && it.price));
+      if (!name || !isFinite(price) || price === 0 || Math.abs(price) > 50000) continue;
+      const x = {name, price}, q = numOf(it.qty);
+      if (isFinite(q) && q > 0 && q !== 1 && q < 1000) { x.qty = q; x.unit = r2(price / q); x.units = Number.isInteger(q); }
+      items.push(x);
+    }
+    const total = r2(numOf(o && o.total)) || 0;
+    return {store: String(o && o.store || '').trim().slice(0, 60), date: okDate(o && o.date), items, total: total > 0 ? total : 0, sum: r2(items.reduce((a, x) => a + x.price, 0))};
+  }
+  async function ask(text, key, signal) {
+    const r = await fetch(BASE + '/chat/completions', {
+      method: 'POST', signal,
+      headers: {Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: model(), temperature: 0, max_tokens: 3000, response_format: {type: 'json_object'}, reasoning: {enabled: false},
+        messages: [{role: 'system', content: PROMPT}, {role: 'user', content: text}]})
+    });
+    if (!r.ok) throw Object.assign(new Error('http ' + r.status), {status: r.status});
+    const j = await r.json(), c = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+    return clean(jsonOf(c));
+  }
+  // which reading to keep: the one whose products add up to the amount paid
+  const adds = r => r && r.total > 0 && r.items.length && Math.abs(r2(r.sum + (r.deposits || 0)) - r.total) <= Math.max(0.5, r.total * 0.005);
+  function pick(local, ai) {
+    if (!ai || (!ai.items.length && !ai.total)) return local;
+    if (!adds(ai) && adds(local)) return local;
+    if (!adds(ai) && local && local.total && !ai.total) return local;
+    return Object.assign({}, local, {
+      store: (local && local.store) || ai.store, date: ai.date || (local && local.date) || '',
+      items: ai.items, total: ai.total || ai.sum, sum: ai.sum, deposits: 0, fixed: 0, partial: false, ai: model()
+    });
+  }
+  function wrap(fn) {
+    if (typeof fn !== 'function' || fn.hhAi) return fn;
+    const w = async function (sources, opts) {
+      const local = await fn.call(this, sources, opts);
+      const key = await loadKey().catch(() => '');
+      if (!key) return local;
+      const text = pagesText(window.hhOcrLast);
+      if (text.replace(/\s/g, '').length < 12) return local;
+      const say = (opts && opts.say) || (() => {});
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 45000);
+      try {
+        say(window.hhAi.msg('sending'));
+        const r = pick(local, await ask(text, key, ctl.signal));
+        window.hhAi.last = r && r.ai ? 'ai' : 'local';
+        return r;
+      } catch (e) { window.hhAi.last = 'error'; window.hhAi.err = String(e && e.message || e); return local; }
+      finally { clearTimeout(tm); }
+    };
+    w.hhAi = true;
+    return w;
+  }
+  let cur = wrap(window.hhOcrRead);
+  Object.defineProperty(window, 'hhOcrRead', {configurable: true, get: () => cur, set: v => { cur = wrap(v); }});
+
+  window.hhAi = {DEF_MODEL, model, setModel, saveKey, loadKey, clearKey, keyInfo, reachable, checkKey, pagesText, clean, pick, jsonOf, PROMPT, msg: k => k};
+})();
+// The settings block for the AI reader: paste the OpenRouter key once, check it, remove it.
+(function () {
+  const A = window.hhAi; if (!A || A.build) return;
+  const M = {
+    title: ['קריאת קבלות עם DeepSeek', 'Reading receipts with DeepSeek', 'Чтение чеков через DeepSeek'],
+    intro: ['עם מפתח של OpenRouter, הסורק שולח ל־DeepSeek רק את הטקסט שקרא מהקבלה, בלי התמונה, ומקבל ממנו חנות, תאריך, מוצרים וסכום לתשלום. בלי מפתח, או כשאין חיבור, הקריאה הרגילה במכשיר ממשיכה לעבוד.',
+      'With an OpenRouter key, the scanner sends DeepSeek only the text it read from the receipt, not the photo, and gets back the store, date, items and total. With no key, or no connection, the usual on-device reading keeps working.',
+      'С ключом OpenRouter сканер отправляет в DeepSeek только текст, прочитанный с чека, без фото, и получает магазин, дату, товары и сумму к оплате. Без ключа или без связи работает обычное чтение на устройстве.'],
+    key: ['מפתח OpenRouter', 'OpenRouter key', 'Ключ OpenRouter'],
+    keyPh: ['להדביק כאן את המפתח', 'Paste the key here', 'Вставьте ключ сюда'],
+    model: ['מודל', 'Model', 'Модель'],
+    modelHint: ['ברירת המחדל היא ', 'The default is ', 'По умолчанию '],
+    save: ['שמירה', 'Save', 'Сохранить'],
+    check: ['בדיקת המפתח', 'Check the key', 'Проверить ключ'],
+    remove: ['מחיקת המפתח', 'Remove the key', 'Удалить ключ'],
+    store: ['המפתח נשמר רק בדפדפן הזה, במכשיר הזה, מוצפן. הוא לא נשמר בענן ונשלח רק ל־OpenRouter. כל מי שפותח את האפליקציה בדפדפן הזה ישתמש בו, אז כדאי להגדיר לו מגבלת הוצאה באתר של OpenRouter.',
+      'The key stays only in this browser, on this device, encrypted. It is not saved in the cloud and goes only to OpenRouter. Anyone who opens the app in this browser uses it, so it is worth setting a spending limit on it on the OpenRouter site.',
+      'Ключ хранится только в этом браузере на этом устройстве, в зашифрованном виде. Он не сохраняется в облаке и отправляется только в OpenRouter. Им пользуется любой, кто открывает приложение в этом браузере, поэтому стоит задать для него лимит расходов на сайте OpenRouter.'],
+    probing: ['בודק חיבור ל־OpenRouter…', 'Checking the connection to OpenRouter…', 'Проверяю связь с OpenRouter…'],
+    blocked: ['בתצוגה הזו הדפדפן לא מרשה לפנות ל־OpenRouter, אז DeepSeek לא זמין כאן והקריאה הרגילה במכשיר ממשיכה לעבוד. באתר של האפליקציה זה עובד.',
+      'In this view the browser does not allow calls to OpenRouter, so DeepSeek is not available here and the usual on-device reading keeps working. It works on the app\'s website.',
+      'В этом окне браузер не разрешает обращаться к OpenRouter, поэтому DeepSeek здесь недоступен, и работает обычное чтение на устройстве. На сайте приложения это работает.'],
+    none: ['אין מפתח שמור. הסורק קורא בלי DeepSeek.', 'No key saved. The scanner reads without DeepSeek.', 'Ключ не сохранён. Сканер читает без DeepSeek.'],
+    have: ['יש מפתח שמור, שמסתיים ב־', 'A key is saved, ending in ', 'Сохранён ключ, который заканчивается на '],
+    plain: [' הדפדפן הזה לא תומך בהצפנה, אז הוא שמור בלי הצפנה.', ' This browser cannot encrypt it, so it is saved unencrypted.', ' Этот браузер не умеет шифровать, поэтому ключ сохранён без шифрования.'],
+    saved: ['המפתח נשמר.', 'The key is saved.', 'Ключ сохранён.'],
+    empty: ['קודם צריך להדביק מפתח.', 'Paste a key first.', 'Сначала вставьте ключ.'],
+    ok: ['המפתח תקין, ו־OpenRouter מקבל אותו.', 'The key works: OpenRouter accepts it.', 'Ключ рабочий, OpenRouter его принимает.'],
+    bad: ['OpenRouter לא קיבל את המפתח. כדאי לבדוק שהעתקת אותו במלואו.', 'OpenRouter did not accept the key. Check that it was copied in full.', 'OpenRouter не принял ключ. Проверьте, что он скопирован полностью.'],
+    net: ['אין כרגע חיבור ל־OpenRouter.', 'OpenRouter cannot be reached right now.', 'Сейчас нет связи с OpenRouter.'],
+    removed: ['המפתח נמחק מהמכשיר.', 'The key is removed from this device.', 'Ключ удалён с устройства.'],
+    sending: ['DeepSeek מסדר את הקבלה…', 'DeepSeek is sorting out the receipt…', 'DeepSeek разбирает чек…']
+  };
+  let li = 0;
+  const t = k => (M[k] || [k])[li] || M[k][0];
+  A.msg = t;
+  A.setLang = l => { li = l === 'en' ? 1 : l === 'ru' ? 2 : 0; };
+  const E = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt != null) n.textContent = txt; return n; };
+
+  A.build = function (root) {
+    root.replaceChildren();
+    root.classList.add('hh-ai');
+    root.append(E('h3', 'hh-h3', t('title')), E('p', 'hh-hint', t('intro')));
+    const st = E('p', 'hh-hint hh-ai-st'); st.setAttribute('role', 'status'); st.setAttribute('aria-live', 'polite');
+    const form = E('div', 'hh-ai-form'); form.hidden = true;
+    const kl = E('label', 'hh-field', t('key')), ki = E('input');
+    ki.type = 'password'; ki.autocomplete = 'off'; ki.spellcheck = false; ki.dir = 'ltr'; ki.placeholder = t('keyPh'); ki.name = 'hh-or-key';
+    ki.setAttribute('autocapitalize', 'off'); kl.append(ki);
+    const ml = E('label', 'hh-field', t('model')), mi = E('input');
+    mi.type = 'text'; mi.dir = 'ltr'; mi.spellcheck = false; mi.autocomplete = 'off'; mi.setAttribute('autocapitalize', 'off'); mi.value = A.model(); ml.append(mi);
+    const mh = E('p', 'hh-hint'); mh.append(t('modelHint')); const code = E('bdi', '', A.DEF_MODEL); code.dir = 'ltr'; mh.append(code);
+    const row = E('div', 'hh-ai-row'), bs = E('button', 'hh-save', t('save')), bc = E('button', 'hh-ai-btn', t('check')), br = E('button', 'hh-x hh-danger', t('remove'));
+    for (const b of [bs, bc, br]) b.type = 'button';
+    row.append(bs, bc, br);
+    form.append(kl, ml, mh, row, E('p', 'hh-hint', t('store')));
+    root.append(form, st);
+    const ks = E('p', 'hh-hint hh-ai-have'); form.prepend(ks);
+    const showKey = () => {
+      const i = A.keyInfo();
+      ks.textContent = i ? t('have') + '…' + i.end + '.' + (i.enc ? '' : t('plain')) : t('none');
+      br.hidden = !i;
+    };
+    const say = m => { st.textContent = m; };
+    mi.addEventListener('change', () => { A.setModel(mi.value); mi.value = A.model(); });
+    bs.addEventListener('click', async () => {
+      const v = ki.value.trim(); if (!v) { say(t('empty')); ki.focus(); return; }
+      A.setModel(mi.value); mi.value = A.model();
+      bs.disabled = true; await A.saveKey(v); ki.value = ''; bs.disabled = false; showKey(); say(t('saved'));
+    });
+    bc.addEventListener('click', async () => {
+      const v = ki.value.trim() || await A.loadKey(); if (!v) { say(t('empty')); ki.focus(); return; }
+      bc.disabled = true; say(t('probing')); const r = await A.checkKey(v); bc.disabled = false; say(t(r));
+    });
+    br.addEventListener('click', () => { A.clearKey(); ki.value = ''; showKey(); say(t('removed')); });
+    showKey(); say(t('probing'));
+    A.reachable().then(ok => { if (ok) { form.hidden = false; say(''); } else say(t('blocked')); });
+  };
+})();
+// The block in the app's settings: drawn again each time the settings open, in the app's language.
+(function () {
+  const A = window.hhAi, set = document.getElementById('settings'), reset = document.getElementById('demo-reset');
+  if (!A || !set) return;
+  const lang = () => { let l = ''; try { l = localStorage.getItem('budget-app-lang') || ''; } catch (e) {} if (!/^(he|en|ru)$/.test(l)) { const n = (navigator.language || '').slice(0, 2).toLowerCase(); l = n === 'ru' || n === 'en' ? n : 'he'; } return l; };
+  const box = document.createElement('div'); box.id = 'ai-box'; box.setAttribute('data-raw', '');
+  const at = reset && reset.previousElementSibling && reset.previousElementSibling.parentNode === set ? reset.previousElementSibling : reset;
+  if (at) set.insertBefore(box, at); else set.append(box);
+  const render = () => { A.setLang(lang()); box.dir = lang() === 'he' ? 'rtl' : 'ltr'; A.build(box); };
+  A.setLang(lang());
+  new MutationObserver(() => { if (!set.hidden) render(); }).observe(set, {attributes: true, attributeFilter: ['hidden']});
+  set.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-lang]')) setTimeout(render, 60); });
+  if (!set.hidden) render();
+})();
+</script>
+
 </body>
 </html>
