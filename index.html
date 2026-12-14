@@ -3440,7 +3440,7 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
     const W0 = bmp.naturalWidth || bmp.width, H0 = bmp.naturalHeight || bmp.height;
     const paper = findPaper(bmp, W0, H0);   // a receipt photographed on a dark surface: keep only the paper
     const sx = paper ? paper.x : 0, sy = paper ? paper.y : 0, w0 = paper ? paper.w : W0, h0 = paper ? paper.h : H0;
-    const scale = Math.min(2.4, Math.max(1, 1400 / w0), 12000 / h0);
+    const scale = w0 > 1800 ? Math.min(1600 / w0, 12000 / h0) : Math.min(2.4, Math.max(1, 1400 / w0), 12000 / h0);   // a full-size camera photo is read at about 1600 px across: full size took minutes on a phone
     const w = Math.round(w0 * scale), h = Math.round(h0 * scale);
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const g = c.getContext('2d', {willReadFrequently: true});
@@ -3797,12 +3797,12 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
     return out;
   }
 
-  const STORES = ['חצי חינם', 'אושר עד', 'אנגוס', 'יכין סנטר', 'שופרסל', 'רמי לוי', 'יוחננוף', 'ויקטורי', 'טיב טעם', 'יינות ביתן', 'קרפור', 'מחסני השוק', 'סופר פארם', 'סופר-פארם', 'מגה', 'קשת טעמים', 'פרש מרקט', 'סופר יודה', 'זול ובגדול', 'שוק העיר', 'סטופ מרקט', 'מחסני להב', 'היפר כהן', 'קואופ', 'ברכל', 'גוד פארם', 'ניו פארם', 'AM:PM'];
+  const STORES = ['חצי חינם', 'אושר עד', 'אנגוס', 'יכין סנטר', 'שופרסל', 'רמי לוי', 'יוחננוף', 'ויקטורי', 'טיב טעם', 'יינות ביתן', 'קרפור', 'מחסני השוק', 'סופר פארם', 'סופר-פארם', 'מגה', 'קשת טעמים', 'פרש מרקט', 'סופר יודה', 'זול ובגדול', 'שוק העיר', 'סטופ מרקט', 'מחסני להב', 'היפר כהן', 'קואופ', 'ברכל', 'גוד פארם', 'ניו פארם', 'AM:PM', 'האגודה למען החייל'];
   // chains by their company number (ח.פ) or star phone number, which print reliably even when the logo does not read
-  const STORE_IDS = {'512180886': 'חצי חינם', '513236257': 'חצי חינם', '513769257': 'אנגוס'};
+  const STORE_IDS = {'512180886': 'חצי חינם', '513236257': 'חצי חינם', '513769257': 'אנגוס', '580004307': 'האגודה למען החייל'};
   const STORE_PHONES = {'9097': 'חצי חינם', '3617': 'אנגוס'};
   // web addresses of digital receipts: one label of the host names the chain (osher.pairzon.com → אושר עד)
-  const STORE_HOSTS = {osher: 'אושר עד', osherad: 'אושר עד', 'osher-ad': 'אושר עד', shufersal: 'שופרסל', ramilevy: 'רמי לוי', 'rami-levy': 'רמי לוי', victory: 'ויקטורי', victoryonline: 'ויקטורי', yochananof: 'יוחננוף', carrefour: 'קרפור', superpharm: 'סופר פארם', 'super-pharm': 'סופר פארם', tivtaam: 'טיב טעם', ybitan: 'יינות ביתן', hazihinam: 'חצי חינם', 'hazi-hinam': 'חצי חינם', hatzihinam: 'חצי חינם', goodpharm: 'גוד פארם', 'good-pharm': 'גוד פארם', newpharm: 'ניו פארם', yenotbitan: 'יינות ביתן'};
+  const STORE_HOSTS = {caveret: 'האגודה למען החייל', osher: 'אושר עד', osherad: 'אושר עד', 'osher-ad': 'אושר עד', shufersal: 'שופרסל', ramilevy: 'רמי לוי', 'rami-levy': 'רמי לוי', victory: 'ויקטורי', victoryonline: 'ויקטורי', yochananof: 'יוחננוף', carrefour: 'קרפור', superpharm: 'סופר פארם', 'super-pharm': 'סופר פארם', tivtaam: 'טיב טעם', ybitan: 'יינות ביתן', hazihinam: 'חצי חינם', 'hazi-hinam': 'חצי חינם', hatzihinam: 'חצי חינם', goodpharm: 'גוד פארם', 'good-pharm': 'גוד פארם', newpharm: 'ניו פארם', yenotbitan: 'יינות ביתן'};
   // what identifies the shop on the paper: phone numbers, company number, web address
   function storeKeys(all) {
     const t = String(all || '').replace(/[‎‏‪-‮]/g, ''), keys = new Set();
@@ -3992,12 +3992,12 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
 
   // ---------- system 1: every line of the receipt read, sorted by what it is, and the arithmetic checked ----------
   const LABEL = {product: 'מוצר', detail: 'משקל או כמות', promo: 'מבצע', deposit: 'פיקדון', info: 'הערה', total: 'לתשלום', total1: 'סה"כ', subtotal: 'סכום ביניים', count: 'מספר פריטים', savings: 'חיסכון', payment: 'תשלום', tax: 'מע"מ', header: 'ראש הקבלה', footer: 'סוף הקבלה', name: 'שם בלי מחיר', code: 'ברקוד', other: 'לא זוהתה'};
-  const TOTALRE = /ל\s?[תחהו]?\s?ש\s?ל\s?[א-ת]?\s?[םסמ](?![א-ת])|לתשלו|total|(^|[^א-ת])\d?ו?ל\s?ר\s?[םס]\s*:/i;   // the last: "לתשלום:" read as "2ל רם:"
+  const TOTALRE = /(?<![א-ת])[כלנ]\s?ת\s?ע?\s?ש\s?ו?\s?ל\s?ו?\s?[םס](?![א-ת])|ל\s?[תחהו]?\s?ש\s?ל\s?[א-ת]?\s?[םסמ](?![א-ת])|לתשלו|total|(^|[^א-ת])\d?ו?ל\s?ר\s?[םס]\s*:/i;   // the last: "לתשלום:" read as "2ל רם:"
   const SUBRE = /ביני|בינים/;
   const COUNTRE = /(סה["'׳״]?\s?כ|סהכ|מספר|מס['׳]|כמות)\s*:?\s*(ה?פריטים|ה?מוצרים)|(פריטים|מוצרים)\s*:\s*\d/;
   const SAVERE = /חסכת|חיסכון|חסכון|הנחות|חסכתם/;
   const SUMRE = /סה["'׳״]?\s?כ|סהכ/;
-  const PAYRE = /ויזה|visa|מאסטר|master|ישראכרט|isracard|אמריקן|amex|דיינרס|diners|כ\.?א\.?ל|עודף|מזומן|התקבל|כרטיס|אשראי|תשלומים/i;
+  const PAYRE = /תווי|תו\s?קני|שובר|סכום\s?פעולה|gift\s?card|ויזה|visa|מאסטר|master|ישראכרט|isracard|אמריקן|amex|דיינרס|diners|כ\.?א\.?ל|עודף|מזומן|התקבל|כרטיס|אשראי|תשלומים/i;
   const TAXRE = /מע["'׳״]?מ|מעי?ים|ממע|במע|חיי[בנ]\s?ב|פטור/;
   const PROMOW = /הנחה|הנחת|מבצע|discount|קופון|זיכוי|הטבה|הטבת/i;
   const NFORX = /(^|[^\d.])\d{1,2}\s*ב\s*-?\s*\d{1,4}([.,]\d{1,2})?(?![\d.])|(^|\s)\d{1,4}([.,]\d{1,2})?\s+\d{1,2}\s*ב(?![א-ת])/;   // "3 ב 85", or read the other way round, "85 3 ב"
@@ -4095,7 +4095,10 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
     if (/^[\s\d.,xX×]*מוגבל/.test(t) && heb < 14) return 'info';   // "limited to 3 per customer", with its unit price: a note under the product
     if (COUNTRE.test(t)) return 'count';
     if (SAVERE.test(t)) return 'savings';
+    if (SUMRE.test(t) && !/כולל/.test(t) && /חיי[בנ]|פטור|ללא\s?מע|לפני\s?מע|במע|מע["'׳״]?מ/.test(t)) return 'tax';   // the VAT base ("סה"כ חייב במע"מ"), not the total
     if (SUMRE.test(t)) return 'total1';
+    if (/יתר[הת]/.test(t) && heb < 24) return 'info';
+    if (/^[^א-ת]*תאר[יו]?[ךכןי]?\s*[:.]/.test(t) || (/\d{1,2}:\d{2}/.test(t) && /\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}/.test(t))) return 'info';   // the date and time rows   // the balance left on a card or voucher: not a payment
     if (PAYRE.test(t)) return 'payment';
     if (TAXRE.test(t)) return 'tax';
     if (DEPOSIT.test(t)) return 'deposit';
@@ -4253,17 +4256,45 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
   }
 
   // ---------- system 2: the products table, built from the classified lines ----------
+  // the receipt's date: the first one printed, unless it lies in the future (a 4 read as 9); then another reading of it, or the nearest past date one digit away
+  function receiptDate(L, all) {
+    const RE = /(\d{1,2})[\/.\-](\d{1,2})[\/.\-](20\d{2}|\d{2})(?!\d)/g;
+    const iso = (d, m, y) => { y = String(y).length === 2 ? '20' + y : String(y); return +m >= 1 && +m <= 12 && +d >= 1 && +d <= 31 && +y > 2015 && +y < 2100 ? y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0') : ''; };
+    let today = ''; try { today = new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Jerusalem'}); } catch (e) { today = new Date().toISOString().slice(0, 10); }
+    const lim = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10);
+    const first = (() => { const m = String(all).match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](20\d{2}|\d{2})(?!\d)/); return m ? {d: m[1], m: m[2], y: m[3], at: m.index} : null; })();
+    if (!first) return '';
+    const d0 = iso(first.d, first.m, first.y);
+    if (!d0 || d0 <= lim) return d0;
+    // the same row read other ways
+    const row = (L || []).find(l => /(\d{1,2})[\/.\-](\d{1,2})[\/.\-](20\d{2}|\d{2})(?!\d)/.test(l.t));
+    const others = [];
+    for (const a of (row && row.alts) || []) { const t = String(a).replace(/\s/g, ''); let m = t.match(/(\d{1,2})[\/.\-,](\d{1,2})[\/.\-,](20\d{2})/); if (!m) m = t.match(/^(\d{2})[\/.\-,7]?(\d{2})[\/.\-,7]?(20\d{2})/); if (m) { const v = iso(m[1], m[2], m[3]); if (v && v <= lim) others.push(v); } }
+    for (const m of String(all).matchAll(RE)) { const v = iso(m[1], m[2], m[3]); if (v && v <= lim) others.push(v); }
+    if (others.length) return others[0];
+    // one digit misread (a 4 read as 9, a 3 as 8): the first look-alike digit that gives a date not in the future
+    const LIKE = {0: '869', 1: '74', 2: '7', 3: '85', 4: '91', 5: '63', 6: '508', 7: '12', 8: '3609', 9: '4087'};
+    const parts = [String(first.d), String(first.m)];
+    let best = '';
+    for (let pi = 0; pi < 2 && !best; pi++) for (let k = 0; k < parts[pi].length && !best; k++) for (const r of LIKE[parts[pi][k]] || '') {
+      const q = parts.slice(); q[pi] = q[pi].slice(0, k) + r + q[pi].slice(k + 1);
+      const v = iso(q[0], q[1], first.y); if (v && v <= lim) { best = v; break; }
+    }
+    return best || d0;
+  }
   function parseText(pages, fallbackStore, known) {
     const M = mergePages(pages), L = M.lines, all = L.map(l => l.t).join('\n');
     const fs = findStore(all); let store = fs.store;
     if (!store && fallbackStore && fallbackStore !== 'קבלה') store = fallbackStore;
-    let date = '';
-    const dm = all.match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](20\d{2}|\d{2})(?!\d)/);
-    if (dm) { let [, d, m, y] = dm; y = y.length === 2 ? '20' + y : y; if (+m >= 1 && +m <= 12 && +d >= 1 && +d <= 31 && +y > 2015 && +y < 2100) date = y + '-' + m.padStart(2, '0') + '-' + d.padStart(2, '0'); }
+    const date = receiptDate(L, all);
     for (const l of L) l.kind = kindOf(l);
     // where the products are: from the first product row to the row of the total or of the payment
     let start = -1;
-    for (let i = 0; i < L.length; i++) {
+    { // a column header "שם/מק"ט  מחיר  כמות  סה"כ": the products start under it, whatever was misread above it
+      const hI = L.findIndex((l, i) => i < L.length * 0.7 && l.amt == null && /שם\s?\/?\s?מק["'׳״]?ט|מק["'׳״]?ט\s?\/?\s?שם/.test(l.t));
+      if (hI >= 0 && L.slice(hI + 1, hI + 6).some(l => l.kind === 'product')) { L[hI].kind = 'header'; start = hI + 1; }
+    }
+    for (let i = 0; i < L.length && start < 0; i++) {
       const l = L[i], nx = L[i + 1];
       if (/(קוד|ברקוד|תאור|תיאור|פריט)/.test(l.t) && /(סכום|מחיר|כמות)/.test(l.t) && l.amt == null) { l.kind = 'header'; start = i + 1; break; }
       const nm0 = nameOf(l.t), hb0 = (nm0.match(/[א-ת]/g) || []).length;
@@ -4482,7 +4513,7 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
       const pair = 'בין תמונה ' + (a + 1) + ' לתמונה ' + (b + 1) + ' אין שורות משותפות';
       C.push({key: 'seam', ok: false, text: !!total && paid() === total ? pair + ', אז חיברתי אותן לפי הסדר, והסכום מסתדר. בפעם הבאה צלם כך ששורה או שתיים יופיעו בשתי התמונות.' : pair + ', והסכום לא מסתדר. ייתכן שחסר מוצר בתפר, או שהתמונות לא מאותה קבלה.'});
     });
-    const cl = L.find(l => l.kind === 'count'), printed = cl ? +((cl.t.match(/(?<![\d.])(\d{1,3})(?![\d.])/) || [])[1] || 0) : 0;
+    const cl = L.find(l => l.kind === 'count'), printed = cl ? +((cl.t.match(/(?:פריטים|מוצרים)\s*:?\s*(\d{1,3})(?![\d.])/) || cl.t.match(/(?<![\d.])(\d{1,3})(?![\d.])/) || [])[1] || 0) : 0;   // the number next to the word first
     const units = prods.reduce((a, P) => a + (P.unit ? (P.units ? P.q : 1) : (P.cnt || 1)), 0);
     if (printed) C.push({key: 'count', ok: printed === prods.length || printed === units, text: printed === prods.length || printed === units ? prods.length + ' מוצרים, כמו שכתוב בקבלה.' : 'נמצאו ' + prods.length + ' מוצרים, ובקבלה כתוב ' + printed + ' פריטים. ייתכן שמוצר לא נקרא.'});
     else C.push({key: 'count', ok: true, text: prods.length === 1 ? 'נמצא מוצר אחד.' : 'נמצאו ' + prods.length + ' מוצרים.'});
