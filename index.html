@@ -92,6 +92,10 @@ html, body { background: var(--bg); color: var(--ink); }
 .hh-hero-foot .num { font-family: var(--font-num); font-weight: 600; font-size: 14px; }
 .hh-pace { margin-top: 8px; font-size: 12.5px; opacity: .9; }
 .hh-pace:empty { display: none; }
+.hh-spent { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: -8px 0 14px; }
+.hh-spent:empty { display: none; }
+.hh-spill { display: inline-flex; align-items: baseline; gap: 6px; padding: 5px 12px; border-radius: 99px; background: rgba(255,255,255,.22); font-size: 13px; font-weight: 500; }
+.hh-spill b { font-family: var(--font-num); font-size: 16px; font-weight: 700; direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
 
 /* three tiles */
 .hh-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -715,9 +719,9 @@ button.hh-cred { font: inherit; color: inherit; background: none; border: 0; bor
     <div class="hh-badge"><b data-draw="live" data-live="days_left" data-fmt="int">—</b><small>ימים</small></div>
     <p class="hh-hero-label">אפשר להוציא היום</p>
     <p class="hh-big" data-draw="bigdaily">—</p>
+    <p class="hh-spent" data-draw="spentnow" aria-live="polite"></p>
     <div class="hh-bar" data-draw="herobar" role="img" aria-label="כמה מהקופה כבר נוצל, והקו מסמן את הקצב המתוכנן להיום"></div>
     <div class="hh-hero-foot">
-      <span>הוצאו <span class="num" data-draw="live" data-live="spent">—</span></span>
       <span>נשאר <span class="num" data-draw="live" data-live="balance" data-tone="sign">—</span></span>
     </div>
     <p class="hh-pace" data-draw="pace"></p>
@@ -1655,7 +1659,7 @@ function cycleSummary(c) {
 }
 const signed = v => (v < 0 ? '−' : '') + fmts.money(Math.abs(v));
 
-const hhCycRedraw = () => ['kpi', 'live', 'herobar', 'pace', 'bigdaily', 'catbars', 'explist', 'recent', 'split', 'splitsub', 'paneltitle', 'instlist', 'histchart', 'histlist', 'cyclectl'].forEach(n => { try { dash.draw(n); } catch (e) {} });
+const hhCycRedraw = () => ['kpi', 'live', 'herobar', 'pace', 'bigdaily', 'spentnow', 'catbars', 'explist', 'recent', 'split', 'splitsub', 'paneltitle', 'instlist', 'histchart', 'histlist', 'cyclectl'].forEach(n => { try { dash.draw(n); } catch (e) {} });
 window.hhCycRedraw = hhCycRedraw;
 dash.draw('cyclectl', box => {
   document.querySelectorAll('#cycle-over').forEach(b => { b.hidden = true; });
@@ -1917,7 +1921,7 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
     db.collection('entries').onSnapshot(snap => {
       window.hhEntries = snap.docs.map(d => Object.assign({id: d.id}, d.data()))
         .filter(e => typeof e.date === 'string' && typeof e.amount === 'number');
-      ['live', 'herobar', 'pace', 'catbars', 'explist', 'catchips', 'histchart', 'histlist', 'pendctl', 'pendcount', 'recent', 'bigdaily', 'split', 'potx', 'prodstats'].forEach(n => dash.draw(n));
+      ['live', 'herobar', 'pace', 'catbars', 'explist', 'catchips', 'histchart', 'histlist', 'pendctl', 'pendcount', 'recent', 'bigdaily', 'spentnow', 'split', 'potx', 'prodstats'].forEach(n => dash.draw(n));
     }, () => say('לא הצלחתי לטעון את ההוצאות שנוספו.'));
     db.collection('storekeys').onSnapshot(snap => {
       window.hhStoreKeys = new Map(snap.docs.map(d => d.data()).filter(x => x && x.key && x.store).map(x => [x.key, x.store]));
@@ -2374,6 +2378,17 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
     if (d === 100) { i += 1; d = 0; }
     e.replaceChildren(document.createTextNode((v < 0 ? '−' : '') + '₪' + int0.format(i)), mk('small', null, '.' + String(d).padStart(2, '0')));
     e.classList.toggle('hh-neg', v < 0);
+  });
+  // spent so far, under "can spend today": today's purchases and the whole cycle (a past cycle shows its total only)
+  window.dash.draw('spentnow', e => {
+    const s = live(), c = cycleNow();
+    if (!s || !c) { e.replaceChildren(); return; }
+    const pill = (lab, v) => { const p = mk('span', 'hh-spill'); p.append(mk('span', null, lab), mk('b', null, (v < 0 ? '−' : '') + fmts.money0(Math.round(Math.abs(v))))); return p; };
+    const t = todayISO(), now = !window.hhCycSel && t >= c.start && t <= c.end;
+    const out = [];
+    if (now) out.push(pill('הוצאו היום', r2(allItems().filter(x => x.date === t && !x.income && !x.pending && !hhIsWithdraw(x)).reduce((a, x) => a + (+x.amount || 0), 0))));
+    out.push(pill(now ? 'הוצאו עד עכשיו' : 'הוצאו במחזור', s.spent));
+    e.replaceChildren(...out);
   });
   window.dash.draw('recent', box => {
     box.replaceChildren();
@@ -3115,6 +3130,9 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
     'בוקר טוב': ['Good morning', 'Доброе утро'], 'צהריים טובים': ['Good afternoon', 'Добрый день'], 'ערב טוב': ['Good evening', 'Добрый вечер'], 'לילה טוב': ['Good night', 'Доброй ночи'], 'שלום': ['Hello', 'Привет'],
     'ימים': ['days', 'дней'],
     'הוצאו': ['Spent', 'Потрачено'],
+    'הוצאו היום': ['Spent today', 'Потрачено сегодня'],
+    'הוצאו עד עכשיו': ['Spent so far', 'Всего потрачено'],
+    'הוצאו במחזור': ['Spent this cycle', 'Потрачено за цикл'],
     'נשאר': ['Left', 'Осталось'],
     'קופה למחזור': ['Cycle budget', 'Бюджет цикла'],
     'סיכום המחזור': ['Cycle summary', 'Итоги цикла'],
