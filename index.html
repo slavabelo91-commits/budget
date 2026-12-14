@@ -2385,7 +2385,7 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
     if (!s || !c) { e.replaceChildren(); return; }
     const stat = (lab, v) => { const p = mk('span', 'hh-stat'), b = mk('b', null, (v < 0 ? '−' : '') + fmts.money(Math.abs(v))); b.classList.toggle('hh-neg', v < 0); p.append(mk('span', null, lab), b); return p; };
     const now = !window.hhCycSel;
-    e.replaceChildren(...(now ? [stat('הוצאות עד עכשיו', s.spent), stat('כמה נשאר לי להוציא', s.balance)] : [stat('הוצאות במחזור', s.spent)]));
+    e.replaceChildren(...(now ? [stat('הוצאות מתחילת המחזור', s.spent), stat('כמה נשאר לי להוציא', s.balance)] : [stat('הוצאות במחזור', s.spent)]));
   });
   window.dash.draw('recent', box => {
     box.replaceChildren();
@@ -3127,7 +3127,7 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
     'בוקר טוב': ['Good morning', 'Доброе утро'], 'צהריים טובים': ['Good afternoon', 'Добрый день'], 'ערב טוב': ['Good evening', 'Добрый вечер'], 'לילה טוב': ['Good night', 'Доброй ночи'], 'שלום': ['Hello', 'Привет'],
     'ימים': ['days', 'дней'],
     'הוצאו': ['Spent', 'Потрачено'],
-    'הוצאות עד עכשיו': ['Spent so far', 'Потрачено на сегодня'],
+    'הוצאות מתחילת המחזור': ['Spent since the cycle began', 'Потрачено с начала цикла'],
     'כמה נשאר לי להוציא': ['Left to spend', 'Сколько ещё можно потратить'],
     'הוצאות במחזור': ['Spent this cycle', 'Потрачено за цикл'],
     'נשאר בסוף המחזור': ['Left at the end of the cycle', 'Осталось в конце цикла'],
