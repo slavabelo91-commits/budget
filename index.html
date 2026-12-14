@@ -193,6 +193,22 @@ html, body { background: var(--bg); color: var(--ink); }
 .hh-tabs button[role=tab] span:last-child { font-size: 10.5px; letter-spacing: -.01em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hh-tabs button[aria-selected=true] { color: var(--coral); font-weight: 600; }
 .hh-fab { justify-self: center; width: 62px; height: 62px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--fab); color: var(--on-fab); cursor: pointer; transform: translateY(-18px); box-shadow: 0 0 0 5px var(--sun), 0 14px 26px -8px rgba(21,27,51,.6); }
+/* tab bar: bigger, bolder labels; the bar sits on its own layer so scrolling stays smooth */
+.hh-tabs { border: 1px solid var(--line); box-shadow: 0 10px 30px -10px rgba(21,27,51,.45); will-change: transform; backface-visibility: hidden; -webkit-backface-visibility: hidden; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.hh-tabs button[role=tab] { color: var(--ink); gap: 4px; padding: 7px 2px; margin: 0 2px; border-radius: 16px; font-weight: 600; transition: background-color .15s, color .15s; }
+.hh-tabs button[role=tab] svg { width: 24px; height: 24px; stroke-width: 2.3; }
+.hh-tabs button[role=tab] span:last-child { font-size: 11.5px; font-weight: 600; letter-spacing: 0; }
+.hh-tabs button[aria-selected=true] { color: var(--coral); background: rgba(255, 90, 71, .14); }
+.hh-tabs button[aria-selected=true] span:last-child { font-weight: 700; }
+.hh-tabs button[role=tab]:active { background: rgba(127, 127, 127, .14); }
+/* months chart: a tap on a column opens that month's breakdown */
+.hh-chart g.b { cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
+.hh-chart rect.hit { fill: transparent !important; }
+.hh-chart g.b.on rect.bar { stroke: var(--ink); stroke-width: 2.5px; }
+.hh-chart g.b:focus-visible rect.bar { stroke: var(--link); stroke-width: 2.5px; }
+.hh-hint-tap { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--link); margin: 2px 0 6px; }
+.hh details.hh-cyc.hh-flash { animation: hh-flash 1.6s ease; }
+@keyframes hh-flash { 0%, 40% { outline: 3px solid var(--coral); outline-offset: 2px; } 100% { outline: 3px solid transparent; outline-offset: 2px; } }
 
 /* category bars */
 .hh-rows { display: flex; flex-direction: column; gap: 14px; min-height: 40px; }
@@ -795,7 +811,7 @@ button.hh-cred { font: inherit; color: inherit; background: none; border: 0; bor
     <button type="button" role="tab" data-tab="expenses" aria-selected="false"><span data-icon="receipt-text" data-size="22"></span><span>הוצאות</span></button>
     <button type="button" class="hh-fab" id="fab" aria-label="הוספת הוצאה"><span data-icon="plus" data-size="28"></span></button>
     <button type="button" role="tab" data-tab="fixed" aria-selected="false"><span data-icon="repeat" data-size="22"></span><span>קבועות</span></button>
-    <button type="button" role="tab" data-tab="history" aria-selected="false"><span data-icon="chart-column" data-size="22"></span><span>היסטוריה</span></button>
+    <button type="button" role="tab" data-tab="history" aria-selected="false"><span data-icon="chart-column" data-size="22"></span><span>חודשים</span></button>
   </nav>
 
   <section class="hh-panel" id="overview" role="tabpanel">
@@ -920,7 +936,8 @@ button.hh-cred { font: inherit; color: inherit; background: none; border: 0; bor
 
   <section class="hh-panel" id="history" role="tabpanel" hidden>
     <div class="hh-card" id="history-chart">
-      <h2>הוצאות משתנות בכל מחזור</h2>
+      <h2>הוצאות משתנות בכל חודש</h2>
+      <p class="hh-hint-tap">לחץ על עמודה כדי לראות את הפירוט של החודש</p>
       <p class="hh-sub">העמודה הבהירה היא המחזור הנוכחי, עד היום.</p>
       <div class="hh-chart" data-draw="histchart" data-source="cycles"></div>
     </div>
@@ -1673,8 +1690,10 @@ dash.draw('histchart', box => {
     .attr('role', 'img').attr('aria-label', 'הוצאות משתנות בכל מחזור: ' + data.map(d => d.c.cycle + ' ' + money0.format(d.variable) + ' ש״ח').join(', '));
   svg.append('line').attr('x1', 0).attr('x2', W).attr('y1', H - bottom).attr('y2', H - bottom).style('stroke', 'var(--line)');
   const tip = d3.select(box).append('div').attr('class', 'hh-tip').attr('hidden', '');
-  const g = svg.selectAll('g.b').data(data).join('g').attr('class', 'b').attr('tabindex', 0);
-  g.append('rect').attr('x', d => x(d.c.cycle) + off).attr('width', bw)
+  const g = svg.selectAll('g.b').data(data).join('g').attr('class', d => 'b' + (window.hhHistOpen === d.c.start ? ' on' : '')).attr('tabindex', 0).attr('role', 'button')
+    .attr('aria-label', d => 'פירוט מחזור ' + d.c.cycle);
+  g.append('rect').attr('class', 'hit').attr('x', d => x(d.c.cycle)).attr('width', x.bandwidth()).attr('y', 0).attr('height', H);
+  g.append('rect').attr('class', 'bar').attr('x', d => x(d.c.cycle) + off).attr('width', bw)
     .attr('y', d => y(Math.max(0, d.variable))).attr('height', d => Math.max(2, y(0) - y(Math.max(0, d.variable)))).attr('rx', 8)
     .style('fill', 'var(--accent)').style('opacity', d => d.c.status === 'current' ? .4 : 1);
   g.append('text').attr('x', d => x(d.c.cycle) + x.bandwidth() / 2).attr('y', d => y(Math.max(0, d.variable)) - 8)
@@ -1693,8 +1712,24 @@ dash.draw('histchart', box => {
     const cx = (x(d.c.cycle) + x.bandwidth() / 2) / W * bw2;
     tip.style('left', Math.max(0, Math.min(bw2 - tw, cx - tw / 2)) + 'px').style('top', Math.max(0, y(Math.max(0, d.variable)) - 78) + 'px');
   };
-  g.on('pointerenter focus', show).on('pointerleave blur', () => tip.attr('hidden', ''));
+  const hide = () => tip.attr('hidden', '');
+  const pick = (ev, d) => { hide(); if (window.hhHistPick) window.hhHistPick(d.c.start); };
+  g.on('pointerenter', (ev, d) => { if (ev.pointerType === 'mouse') show(ev, d); })
+    .on('focus', (ev, d) => { if (ev.target.matches && ev.target.matches(':focus-visible')) show(ev, d); })
+    .on('pointerleave blur', hide).on('click', pick)
+    .on('keydown', (ev, d) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(ev, d); } });
 });
+// a tap on a column: mark it, open that month's card below and bring it into view
+window.hhHistPick = start => {
+  window.hhHistOpen = start;
+  document.querySelectorAll('#history-chart g.b').forEach(n => n.classList.toggle('on', !!(n.__data__ && n.__data__.c.start === start)));
+  let card = null;
+  document.querySelectorAll('details.hh-cyc').forEach(dt => { if (dt.dataset.cyc === start) { dt.open = true; card = dt; } });
+  if (!card) return;
+  card.classList.remove('hh-flash'); void card.offsetWidth; card.classList.add('hh-flash');
+  setTimeout(() => card.classList.remove('hh-flash'), 1700);
+  card.scrollIntoView({block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+};
 
 dash.draw('histlist', box => {
   const cs = cyclesAll();
@@ -1705,6 +1740,7 @@ dash.draw('histlist', box => {
     const w = 'cycle=' + enc(s.c.cycle);
     const mk = f => ({'data-source': 'cycles', 'data-field': f, 'data-where': w});
     const d = el('details', 'hh-card hh-cyc');
+    d.dataset.cyc = s.c.start; if (window.hhHistOpen === s.c.start) d.open = true;
     const sm = el('summary');
     const left = el('div');
     const title = el('div', 'hh-cyc-title', 'מחזור ');
@@ -2565,7 +2601,11 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
     h = Math.min(h, 140);
     if (root.style.getPropertyValue('--badge-lift') !== h + 'px') root.style.setProperty('--badge-lift', h + 'px');
   };
-  [300, 1200, 3000].forEach(t => setTimeout(lift, t)); setInterval(lift, 2500); addEventListener('resize', lift);
+  let lastScroll = 0, liftT = 0;
+  addEventListener('scroll', () => { lastScroll = Date.now(); }, {passive: true});
+  [300, 1200, 3000].forEach(t => setTimeout(lift, t));
+  setInterval(() => { if (Date.now() - lastScroll > 800) lift(); }, 2500);
+  addEventListener('resize', () => { clearTimeout(liftT); liftT = setTimeout(lift, 300); });
 
   document.querySelectorAll('[data-icon]').forEach(e => { if (!e.querySelector('svg')) e.append(window.hhIcon(e.dataset.icon, Number(e.dataset.size) || 20)); });
   window.__runAll();
@@ -2914,6 +2954,9 @@ window.hhHelpers = {fmts, todayISO, allCats, guessCat, shrinkPhoto, dbPhotoUrl: 
     'הוצאות': ['Expenses', 'Расходы'],
     'קבועות': ['Fixed', 'Постоянные'],
     'היסטוריה': ['History', 'История'],
+    'חודשים': ['Months', 'По месяцам'],
+    'לחץ על עמודה כדי לראות את הפירוט של החודש': ['Tap a column to see that month in detail', 'Нажмите на столбик, чтобы увидеть подробности месяца'],
+    'הוצאות משתנות בכל חודש': ['Variable expenses each month', 'Переменные расходы по месяцам'],
     'לאן הלך הכסף החודש': ['Where the money went this cycle', 'Куда ушли деньги в этом цикле'],
     'הוצאות משתנות במחזור לפי קטגוריה': ['Everyday spending this cycle by category', 'Текущие расходы цикла по категориям'],
     'עוד לא נרשמו הוצאות במחזור הזה.': ['No expenses logged this cycle yet.', 'В этом цикле пока нет расходов.'],
